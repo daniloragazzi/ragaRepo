@@ -1,0 +1,255 @@
+# PRD — Robô de Trade de Criptomoedas Multi-Estratégia
+
+**Versão:** 0.1 (MVP)  
+**Data:** 2026-02-22  
+**Status:** Rascunho  
+
+---
+
+## 1. Visão do Produto
+
+Um robô autônomo de trade de criptomoedas que opera em múltiplas estratégias e múltiplas exchanges, com execução de entradas padronizada baseada em detecção de Market Structure Shift (MSS) no gráfico de 5 minutos e gestão de risco rígida com perda máxima de 1% do budget por operação.
+
+---
+
+## 2. Objetivos
+
+### 2.1 Objetivos do MVP
+- Operar na Bybit (futuros perpétuos) com uma ou mais estratégias de sinal em TF ≥ 1H
+- Detectar automaticamente MSS no gráfico de 5 minutos após sinal ativado
+- Calcular níveis de Fibonacci do MSS e planejar entradas escalonadas
+- Gerenciar ordens (criação, cancelamento, monitoramento de fills) de forma autônoma
+- Aplicar gestão de risco rigorosa (1% perda máxima por trade)
+- Oferecer modo paper trading para validação antes de capital real
+- Enviar notificações via Telegram sobre eventos relevantes
+
+### 2.2 Objetivos Futuros (pós-MVP)
+- **Múltiplas estratégias validadas em paper trading antes do go-live em produção** — cada nova estratégia passa por ciclo completo de paper trading antes de operar capital real
+- **Estratégias compostas** (multi-sinal, multi-TF): ex. RSI sobrecomprado no 1H + captura de liquidez no 15M → aguarda MSS no 5min
+- Suporte a múltiplas exchanges CEX (Binance, OKX, etc.)
+- Integração com DEX / redes de swap (Uniswap, 1inch, Jupiter)
+- Dashboard web de monitoramento
+- Alvo final parametrizável por estratégia (atualmente fixo em 3x stop)
+- Estratégias que visam surfar o movimento do TF maior ao invés de restringir ao MSS do 5min
+
+---
+
+## 3. Personas
+
+| Persona | Descrição |
+|---|---|
+| **Operador** | Configura o robô, monitora operações via Telegram/dashboard, intervém manualmente se necessário |
+| **Estrategista** | Define e valida novas estratégias de sinal, analisa backtest e paper trading antes de ativar em produção |
+
+---
+
+## 4. Requisitos Funcionais
+
+### 4.1 Módulo de Dados de Mercado
+- **RF-01** O sistema deve coletar candles OHLCV em tempo real via WebSocket para os pares configurados
+- **RF-02** O sistema deve suportar múltiplos timeframes simultaneamente (5min, 15min, 1H, 4H, Daily)
+- **RF-03** O sistema deve persistir candles históricos para uso no backtesting e cálculos de indicadores
+
+### 4.2 Motor de Estratégias
+- **RF-04** O sistema deve permitir registrar múltiplas estratégias de forma modular via `StrategyRegistry`, podendo múltiplas estratégias operar em paralelo no mesmo par
+- **RF-05** Uma estratégia pode ser **simples** (única condição em um TF) ou **composta** (cadeia de condições em múltiplos TFs que devem ser satisfeitas em sequência antes de aguardar o MSS)
+- **RF-06** Exemplo de estratégia composta: `RSI sobrecomprado no 1H` → aguarda `captura de liquidez no 15M` → aguarda MSS no 5min. Cada etapa da cadeia é um `SignalStage`; o sinal só avança ao MSS quando todos os estágios anteriores forem confirmados
+- **RF-07** Um sinal (simples ou composto) deve incluir: par, direção, estágio atual, timeframe de origem, preço de referência, nível de invalidação e timestamp
+- **RF-08** Novas estratégias devem poder ser adicionadas sem alteração no núcleo do sistema — apenas implementando a interface `BaseStrategy` e registrando no `StrategyRegistry`
+
+### 4.3 Detecção de MSS
+- **RF-09** Após todos os estágios de um sinal confirmados, o sistema deve monitorar o gráfico de 5min do par correspondente
+- **RF-10** O MSS é configurado quando há uma quebra de estrutura: após tendência de alta, formação de topo e fundo mais baixos; após tendência de baixa, formação de fundo e topo mais altos
+- **RF-11** O sistema deve identificar e registrar o topo e o fundo do movimento que caracterizou o MSS
+- **RF-12** Um sinal deve ser cancelado se o preço superar o nível de invalidação antes do MSS ser confirmado
+
+### 4.4 Planejamento de Entradas (Entry Planner)
+- **RF-13** Após MSS confirmado, o sistema calcula Fibonacci sobre o range do movimento MSS
+- **RF-14** Define 3 níveis de entrada: 50%, 61.8% e 70.5% do range
+- **RF-15** Distribui o tamanho da mão calculado: 20% na entrada @ 50%, 40% @ 61.8%, 40% @ 70.5%
+- **RF-16** Stop Loss posicionado no topo (para short) ou fundo (para long) do MSS
+- **RF-17** Alvo parcial (70% da posição total) posicionado logo acima/abaixo da ponta oposta do MSS
+- **RF-18** Alvo final: 3x o tamanho do stop calculado a partir do nível de 61.8%
+
+### 4.5 Gestão de Risco
+- **RF-19** O tamanho total da mão é calculado de forma que o prejuízo máximo (se stop for atingido com todas as 3 ordens preenchidas) não ultrapasse 1% do budget configurado
+- **RF-20** O Risk Engine é um gatekeeper obrigatório — nenhuma ordem é enviada sem aprovação do Risk Engine
+- **RF-21** O sistema deve controlar a exposição total simultânea (limite de operações abertas configurável)
+- **RF-22** Caso a parcial seja atingida, o stop deve ser movido para o preço de entrada da ordem de 61.8%
+
+### 4.6 Gerenciamento de Ordens
+- **RF-23** O sistema cria ordens limit para as 3 entradas simultaneamente após aprovação do Risk Engine
+- **RF-24** O sistema monitora fills e atualiza o estado da posição a cada fill parcial
+- **RF-25** Se apenas a ordem @ 50% for preenchida e o preço se afastar, as ordens restantes são canceladas após configuração de timeout ou invalidação
+- **RF-26** Stop loss deve ser gerenciado como ordem no exchange (stop-limit ou stop-market)
+- **RF-27** Alvos parcial e final devem ser criados como ordens limit no exchange após primeiro fill
+
+### 4.7 Paper Trading
+- **RF-28** Modo paper trading simula execução de ordens sem enviar ao exchange
+- **RF-29** Em paper trading, fills são simulados quando o preço de mercado cruza o nível da ordem
+- **RF-30** Métricas de paper trading devem ser persistidas e acessíveis para análise
+
+### 4.8 Notificações
+- **RF-31** Notificar via Telegram: sinal gerado (com estágio atual da estratégia composta), estágio intermediário confirmado, MSS confirmado, ordens criadas, fills, parcial atingida, stop movido, operação encerrada
+- **RF-32** Notificar alertas críticos: erro de conectividade, falha ao criar ordem, operação aberta sem stop
+
+---
+
+## 5. Requisitos Não-Funcionais
+
+| Código | Requisito |
+|---|---|
+| **RNF-01** | Latência entre fechamento de candle e avaliação de MSS < 500ms |
+| **RNF-02** | Latência entre aprovação do Risk Engine e envio de ordem < 200ms |
+| **RNF-03** | Sistema deve se recuperar automaticamente de desconexões de WebSocket |
+| **RNF-04** | Em caso de reinício do processo, posições abertas devem ser recarregadas do DB e monitoradas |
+| **RNF-05** | Credenciais de API e chaves privadas nunca devem ser logadas ou committadas |
+| **RNF-06** | Todas as ordens enviadas e fills recebidos devem ser auditados em banco de dados |
+| **RNF-07** | Logs estruturados (JSON) com nível configurável |
+
+---
+
+## 6. Arquitetura de Alto Nível
+
+```
+┌─────────────────────────────────────────────────────────────────┐
+│                         ROBO CORE                                │
+│                                                                   │
+│  [Market Data]──→[Strategy Engine]──→[Signal Manager]           │
+│       │                                      │                   │
+│       │                              [MSS Detector]             │
+│       │                                      │                   │
+│       └──────────────────────────→[Entry Planner]               │
+│                                              │                   │
+│                                    [Risk Engine] ◄── [Budget]   │
+│                                              │                   │
+│                                    [Order Manager]               │
+│                                              │                   │
+│                                    [Exit Manager]                │
+│                                              │                   │
+│              ┌───────────────────────────────┤                   │
+│              │                               │                   │
+│     [Exchange Adapters]           [Notification Service]        │
+│     ├── Bybit (CEX)               └── Telegram                  │
+│     └── DEX (fase 2)                                            │
+│                                                                   │
+│     [Persistence Layer — SQLite → TimescaleDB]                  │
+└─────────────────────────────────────────────────────────────────┘
+```
+
+**Stack Tecnológica — MVP:**
+- Linguagem: Python 3.11+
+- Async: asyncio
+- Exchange: CCXT Pro (WebSocket nativo)
+- Banco: SQLite (Fase 1) → PostgreSQL + TimescaleDB (Fase 2)
+- ORM: SQLAlchemy
+- Configuração: python-dotenv + YAML
+- Notificações: python-telegram-bot
+- Testes: pytest + pytest-asyncio
+
+---
+
+## 7. Estrutura de Diretórios
+
+```
+robo/
+├── core/
+│   ├── event_bus.py
+│   ├── scheduler.py
+│   └── config.py
+├── market_data/
+│   ├── feeds/
+│   ├── ohlcv_store.py
+│   └── candle_aggregator.py
+├── strategies/
+│   ├── base_strategy.py
+│   ├── strategy_registry.py
+│   └── [nome_estrategia]/
+├── signals/
+│   ├── mss_detector.py
+│   ├── fibonacci.py
+│   └── signal_manager.py
+├── execution/
+│   ├── entry_planner.py
+│   ├── order_manager.py
+│   ├── position_tracker.py
+│   └── exit_manager.py
+├── risk/
+│   ├── risk_engine.py
+│   ├── budget_manager.py
+│   └── sizing.py
+├── exchanges/
+│   ├── base_adapter.py
+│   ├── cex/
+│   │   └── bybit_adapter.py
+│   └── dex/              # fase 2
+├── persistence/
+│   ├── models.py
+│   ├── ohlcv_repository.py
+│   ├── order_repository.py
+│   └── position_repository.py
+├── notifications/
+│   └── telegram_notifier.py
+├── paper_trading/
+│   ├── paper_exchange.py
+│   └── paper_fill_simulator.py
+├── backtesting/          # fase 2
+├── tests/
+├── config/
+│   ├── settings.yaml
+│   └── .env.example
+└── main.py
+```
+
+---
+
+## 8. Fases de Desenvolvimento
+
+### Fase 1 — MVP Core (paper trading, uma estratégia)
+- [ ] Infraestrutura base (event bus, config, logging)
+- [ ] Market Data feed Bybit via CCXT Pro (WebSocket) — 5min, 15min, 1H, 4H
+- [ ] Persistência SQLite com SQLAlchemy
+- [ ] Arquitetura de estratégias simples e compostas (`BaseStrategy`, `SignalStage`, `StrategyRegistry`)
+- [ ] Primeira estratégia: RSI(14) sobrecomprado/sobrevendido no 1H (simples)
+- [ ] MSS Detector no 5min
+- [ ] Entry Planner (Fibonacci + sizing)
+- [ ] Risk Engine
+- [ ] Order Manager (Bybit)
+- [ ] Exit Manager (parcial, alvo, breakeven)
+- [ ] Paper Trading engine
+- [ ] Notificações Telegram básicas
+- [ ] Testes unitários dos módulos críticos
+
+### Fase 2 — Estratégias Adicionais (pré go-live em produção)
+> **Pré-requisito para operar capital real.** Cada estratégia deve ser validada em paper trading antes de ir a produção.
+- [ ] Estratégias compostas (multi-sinal, multi-TF): ex. RSI 1H + captura de liquidez 15M → MSS 5min
+- [ ] Backtesting engine para validação histórica de novas estratégias
+- [ ] Catálogo de estratégias documentadas e validadas
+- [ ] Métricas comparativas de performance por estratégia (win rate, R:R médio, drawdown)
+
+### Fase 3 — Expansão de Exchanges e Infraestrutura
+- [ ] Suporte Binance e outras CEX
+- [ ] Integração DEX (Uniswap, 1inch)
+- [ ] Migração para TimescaleDB
+- [ ] Dashboard web de monitoramento
+- [ ] Alvo final parametrizável por estratégia
+
+---
+
+## 9. Glossário
+
+| Termo | Definição |
+|---|---|
+| **MSS** | Market Structure Shift — mudança de comportamento do preço: de topos/fundos ascendentes para descendentes (ou vice-versa) |
+| **Fibonacci** | Ferramenta de retração marcada no range do movimento MSS para definir zonas de entrada |
+| **Tamanho da mão** | Tamanho total da posição calculado pelo Risk Engine para que o stop nunca cause perda > 1% do budget |
+| **Budget** | Capital total alocado para operação do robô |
+| **Paper Trading** | Modo de simulação sem envio de ordens reais ao exchange |
+| **CEX** | Exchange centralizada (Bybit, Binance, etc.) |
+| **DEX** | Exchange descentralizada / protocolo de swap (Uniswap, 1inch, Jupiter) |
+| **TF** | Timeframe — período de cada candle no gráfico |
+| **MSS Range** | Distância entre o topo e o fundo que definiram o MSS, usada como base do Fibonacci |
+
+---
+
+*Versão: 0.1 | Data: 2026-02-22*

@@ -1,0 +1,62 @@
+# ── RoboRagazzi — Main Configuration ──────────────────────────────
+
+bot:
+  name: "RoboRagazzi"
+  version: "0.1.0"
+  mode: paper          # paper | live
+
+# ── Risk Management ────────────────────────────────────────────────
+risk:
+  max_risk_per_trade_pct: 1.0      # % of budget risked per trade
+  budget: 1000.0                   # USDT allocated for trading
+  max_open_positions: 3            # max simultaneous open trades
+
+# ── Execution ──────────────────────────────────────────────────────
+execution:
+  entry_dist_pct:
+    entry_50:  0.20   # 20% of position size at 50% fib
+    entry_618: 0.40   # 40% of position size at 61.8% fib
+    entry_705: 0.40   # 40% of position size at 70.5% fib
+  partial_exit_pct: 0.70           # close 70% of position at partial target
+  final_target_rr:  3.0            # final target = stop_size * this multiplier
+  order_timeout_5m_candles: 48     # cancel pending entries after N×5min candles
+
+# ── Market Data ────────────────────────────────────────────────────
+market_data:
+  timeframes:
+    - "5m"
+    - "15m"
+    - "1h"
+    - "4h"
+  candle_history_limit: 500        # candles to load on startup per tf
+
+# ── Exchanges ──────────────────────────────────────────────────────
+exchanges:
+  bybit:
+    enabled: true
+    market_type: linear             # linear (USDT perp) | inverse | spot
+
+# ── Strategies ─────────────────────────────────────────────────────
+strategies:
+  rsi_1h:
+    enabled: true
+    timeframe: "1h"
+    rsi_period: 14
+    overbought_level: 70
+    oversold_level: 30
+    invalidation_lookback: 3        # candles 1H for invalidation level
+    mss_timeout_candles_5m: 48      # 48×5min = 4h signal TTL
+    pairs:
+      - "BTC/USDT:USDT"
+      - "ETH/USDT:USDT"
+
+# ── MSS Detection ──────────────────────────────────────────────────
+mss:
+  swing_lookback: 5                 # candles each side to confirm swing high/low
+  timeframe: "5m"
+
+# ── Logging ────────────────────────────────────────────────────────
+logging:
+  level: INFO                       # DEBUG | INFO | WARNING | ERROR
+  json_format: false                # true in production
+  file: null                        # null = stdout only; or path like "logs/robo.log"

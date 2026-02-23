@@ -1,0 +1,605 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>RoboRagazzi — Trading Dashboard</title>
+    <!-- TradingView Lightweight Charts -->
+    <script src="https://unpkg.com/lightweight-charts@4.1.0/dist/lightweight-charts.standalone.production.js"></script>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        :root {
+            --bg-primary: #0d1117;
+            --bg-secondary: #161b22;
+            --bg-card: #1c2128;
+            --border: #30363d;
+            --text-primary: #e6edf3;
+            --text-secondary: #8b949e;
+            --green: #3fb950;
+            --red: #f85149;
+            --blue: #58a6ff;
+            --yellow: #d29922;
+            --purple: #bc8cff;
+        }
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif;
+            background: var(--bg-primary);
+            color: var(--text-primary);
+            min-height: 100vh;
+        }
+        /* Header */
+        .header {
+            background: var(--bg-secondary);
+            border-bottom: 1px solid var(--border);
+            padding: 12px 24px;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+        }
+        .header h1 { font-size: 18px; font-weight: 600; }
+        .header h1 span { color: var(--blue); }
+        .header .status {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            font-size: 13px;
+            color: var(--text-secondary);
+        }
+        .status-dot {
+            width: 8px; height: 8px;
+            border-radius: 50%;
+            background: var(--red);
+        }
+        .status-dot.connected { background: var(--green); }
+
+        /* Layout */
+        .container {
+            display: grid;
+            grid-template-columns: 1fr 380px;
+            grid-template-rows: auto 1fr;
+            gap: 1px;
+            background: var(--border);
+            height: calc(100vh - 49px);
+        }
+
+        /* Metrics Bar */
+        .metrics-bar {
+            grid-column: 1 / -1;
+            background: var(--bg-secondary);
+            padding: 12px 24px;
+            display: flex;
+            gap: 32px;
+            overflow-x: auto;
+        }
+        .metric {
+            display: flex;
+            flex-direction: column;
+            min-width: 100px;
+        }
+        .metric .label {
+            font-size: 11px;
+            color: var(--text-secondary);
+            text-transform: uppercase;
+            letter-spacing: 0.5px;
+        }
+        .metric .value {
+            font-size: 20px;
+            font-weight: 600;
+            margin-top: 2px;
+        }
+        .metric .value.positive { color: var(--green); }
+        .metric .value.negative { color: var(--red); }
+
+        /* Chart */
+        .chart-panel {
+            background: var(--bg-primary);
+            position: relative;
+        }
+        #chart { width: 100%; height: 100%; }
+
+        /* Right Panel */
+        .right-panel {
+            background: var(--bg-secondary);
+            display: flex;
+            flex-direction: column;
+            overflow: hidden;
+        }
+        .panel-tabs {
+            display: flex;
+            border-bottom: 1px solid var(--border);
+        }
+        .panel-tab {
+            flex: 1;
+            padding: 10px;
+            text-align: center;
+            font-size: 12px;
+            font-weight: 500;
+            text-transform: uppercase;
+            cursor: pointer;
+            border-bottom: 2px solid transparent;
+            color: var(--text-secondary);
+            background: transparent;
+            border-top: none;
+            border-left: none;
+            border-right: none;
+        }
+        .panel-tab.active {
+            color: var(--blue);
+            border-bottom-color: var(--blue);
+        }
+        .panel-content {
+            flex: 1;
+            overflow-y: auto;
+            padding: 12px;
+        }
+        .panel-section { display: none; }
+        .panel-section.active { display: block; }
+
+        /* Positions Table */
+        .position-card {
+            background: var(--bg-card);
+            border: 1px solid var(--border);
+            border-radius: 6px;
+            padding: 12px;
+            margin-bottom: 8px;
+        }
+        .position-card .header-row {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin-bottom: 8px;
+        }
+        .position-card .pair {
+            font-weight: 600;
+            font-size: 14px;
+        }
+        .badge {
+            padding: 2px 8px;
+            border-radius: 12px;
+            font-size: 11px;
+            font-weight: 600;
+            text-transform: uppercase;
+        }
+        .badge.long { background: rgba(63,185,80,0.15); color: var(--green); }
+        .badge.short { background: rgba(248,81,73,0.15); color: var(--red); }
+        .badge.active { background: rgba(88,166,255,0.15); color: var(--blue); }
+        .badge.closed { background: rgba(139,148,158,0.15); color: var(--text-secondary); }
+        .position-card .details {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 4px;
+            font-size: 12px;
+        }
+        .position-card .details .row {
+            display: flex;
+            justify-content: space-between;
+        }
+        .position-card .details .label { color: var(--text-secondary); }
+
+        /* Event Log */
+        .event-item {
+            padding: 6px 0;
+            border-bottom: 1px solid var(--border);
+            font-size: 12px;
+        }
+        .event-item:last-child { border-bottom: none; }
+        .event-item .event-time {
+            color: var(--text-secondary);
+            font-size: 11px;
+        }
+        .event-item .event-type {
+            font-weight: 600;
+            margin: 0 4px;
+        }
+        .event-type.POSITION_OPENED { color: var(--green); }
+        .event-type.POSITION_CLOSED { color: var(--red); }
+        .event-type.ORDER_FILLED { color: var(--blue); }
+        .event-type.PARTIAL_TARGET_HIT { color: var(--yellow); }
+        .event-type.SIGNAL_GENERATED { color: var(--purple); }
+        .event-type.MSS_CONFIRMED { color: var(--yellow); }
+        .event-type.CANDLE_CLOSED { color: var(--text-secondary); }
+
+        /* Pair Selector */
+        .pair-selector {
+            padding: 8px 24px;
+            background: var(--bg-secondary);
+            border-bottom: 1px solid var(--border);
+            display: flex;
+            gap: 8px;
+            align-items: center;
+        }
+        .pair-selector select {
+            background: var(--bg-card);
+            color: var(--text-primary);
+            border: 1px solid var(--border);
+            padding: 4px 8px;
+            border-radius: 4px;
+            font-size: 13px;
+        }
+        .pair-selector label {
+            font-size: 12px;
+            color: var(--text-secondary);
+        }
+
+        /* Scrollbar */
+        ::-webkit-scrollbar { width: 6px; }
+        ::-webkit-scrollbar-track { background: var(--bg-secondary); }
+        ::-webkit-scrollbar-thumb { background: var(--border); border-radius: 3px; }
+    </style>
+</head>
+<body>
+    <div class="header">
+        <h1>🤖 <span>Robo</span>Ragazzi</h1>
+        <div class="status">
+            <div class="status-dot" id="ws-status"></div>
+            <span id="ws-text">Connecting...</span>
+        </div>
+    </div>
+
+    <div class="metrics-bar" id="metrics-bar">
+        <div class="metric">
+            <span class="label">Total PnL</span>
+            <span class="value" id="m-pnl">$0.00</span>
+        </div>
+        <div class="metric">
+            <span class="label">Win Rate</span>
+            <span class="value" id="m-winrate">0%</span>
+        </div>
+        <div class="metric">
+            <span class="label">Trades</span>
+            <span class="value" id="m-trades">0</span>
+        </div>
+        <div class="metric">
+            <span class="label">Profit Factor</span>
+            <span class="value" id="m-pf">0.00</span>
+        </div>
+        <div class="metric">
+            <span class="label">Max Drawdown</span>
+            <span class="value" id="m-dd">$0.00</span>
+        </div>
+        <div class="metric">
+            <span class="label">Open Positions</span>
+            <span class="value" id="m-open">0</span>
+        </div>
+    </div>
+
+    <div class="container">
+        <div class="chart-panel">
+            <div class="pair-selector">
+                <label>Pair:</label>
+                <select id="pair-select">
+                    <option value="BTC-USDT-USDT">BTC/USDT:USDT</option>
+                    <option value="ETH-USDT-USDT">ETH/USDT:USDT</option>
+                </select>
+                <label>TF:</label>
+                <select id="tf-select">
+                    <option value="5m">5m</option>
+                    <option value="1h" selected>1h</option>
+                    <option value="4h">4h</option>
+                </select>
+            </div>
+            <div id="chart"></div>
+        </div>
+        <div class="right-panel">
+            <div class="panel-tabs">
+                <button class="panel-tab active" data-tab="positions">Positions</button>
+                <button class="panel-tab" data-tab="events">Events</button>
+            </div>
+            <div class="panel-content">
+                <div class="panel-section active" id="tab-positions">
+                    <div id="positions-list">
+                        <p style="color: var(--text-secondary); text-align: center; padding: 40px 0;">
+                            No open positions
+                        </p>
+                    </div>
+                </div>
+                <div class="panel-section" id="tab-events">
+                    <div id="events-list"></div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // ═══════════════════════════════════════════════════════════
+        // RoboRagazzi Dashboard — Frontend Logic
+        // ═══════════════════════════════════════════════════════════
+
+        const API_BASE = window.location.origin;
+        const WS_URL = `ws://${window.location.host}/ws`;
+
+        // ── Chart Setup ──────────────────────────────────────────
+        const chartEl = document.getElementById('chart');
+        const chart = LightweightCharts.createChart(chartEl, {
+            layout: {
+                background: { color: '#0d1117' },
+                textColor: '#8b949e',
+            },
+            grid: {
+                vertLines: { color: '#1c2128' },
+                horzLines: { color: '#1c2128' },
+            },
+            crosshair: { mode: LightweightCharts.CrosshairMode.Normal },
+            timeScale: {
+                timeVisible: true,
+                secondsVisible: false,
+                borderColor: '#30363d',
+            },
+            rightPriceScale: { borderColor: '#30363d' },
+        });
+
+        const candleSeries = chart.addCandlestickSeries({
+            upColor: '#3fb950',
+            downColor: '#f85149',
+            borderUpColor: '#3fb950',
+            borderDownColor: '#f85149',
+            wickUpColor: '#3fb950',
+            wickDownColor: '#f85149',
+        });
+
+        // Markers for entries/exits
+        let markers = [];
+
+        // Resize handler
+        const resizeChart = () => {
+            const rect = chartEl.getBoundingClientRect();
+            chart.resize(rect.width, rect.height);
+        };
+        window.addEventListener('resize', resizeChart);
+        setTimeout(resizeChart, 100);
+
+        // ── Data Loading ─────────────────────────────────────────
+        async function loadCandles() {
+            const pair = document.getElementById('pair-select').value;
+            const tf = document.getElementById('tf-select').value;
+            try {
+                const resp = await fetch(`${API_BASE}/api/candles/${pair}/${tf}?limit=500`);
+                const data = await resp.json();
+                if (data.length > 0) {
+                    candleSeries.setData(data);
+                    chart.timeScale().fitContent();
+                }
+            } catch (e) {
+                console.warn('Failed to load candles:', e);
+            }
+        }
+
+        async function loadPositions() {
+            try {
+                const resp = await fetch(`${API_BASE}/api/positions`);
+                const positions = await resp.json();
+                renderPositions(positions);
+                document.getElementById('m-open').textContent = positions.length;
+            } catch (e) {
+                console.warn('Failed to load positions:', e);
+            }
+        }
+
+        async function loadMetrics() {
+            try {
+                const resp = await fetch(`${API_BASE}/api/metrics`);
+                const m = await resp.json();
+                updateMetrics(m);
+            } catch (e) {
+                console.warn('Failed to load metrics:', e);
+            }
+        }
+
+        function updateMetrics(m) {
+            const pnlEl = document.getElementById('m-pnl');
+            pnlEl.textContent = `$${m.total_pnl.toFixed(2)}`;
+            pnlEl.className = `value ${m.total_pnl >= 0 ? 'positive' : 'negative'}`;
+
+            document.getElementById('m-winrate').textContent = `${m.win_rate.toFixed(1)}%`;
+            document.getElementById('m-trades').textContent = m.total_trades;
+            document.getElementById('m-pf').textContent = m.profit_factor.toFixed(2);
+
+            const ddEl = document.getElementById('m-dd');
+            ddEl.textContent = `$${m.max_drawdown.toFixed(2)}`;
+            ddEl.className = 'value negative';
+        }
+
+        // ── Position Rendering ───────────────────────────────────
+        function renderPositions(positions) {
+            const container = document.getElementById('positions-list');
+            if (positions.length === 0) {
+                container.innerHTML = `
+                    <p style="color: var(--text-secondary); text-align: center; padding: 40px 0;">
+                        No open positions
+                    </p>`;
+                return;
+            }
+            container.innerHTML = positions.map(p => `
+                <div class="position-card">
+                    <div class="header-row">
+                        <span class="pair">${p.pair}</span>
+                        <div>
+                            <span class="badge ${p.direction}">${p.direction}</span>
+                            <span class="badge ${p.status}">${p.status}</span>
+                        </div>
+                    </div>
+                    <div class="details">
+                        <div class="row"><span class="label">Entry</span><span>${p.avg_entry_price}</span></div>
+                        <div class="row"><span class="label">Size</span><span>${p.filled_size.toFixed(6)}</span></div>
+                        <div class="row"><span class="label">Stop</span><span>${p.stop_price}</span></div>
+                        <div class="row"><span class="label">Target</span><span>${p.final_target}</span></div>
+                        <div class="row"><span class="label">PnL</span><span class="${p.realized_pnl >= 0 ? 'positive' : 'negative'}" style="color: ${p.realized_pnl >= 0 ? 'var(--green)' : 'var(--red)'}">${p.realized_pnl >= 0 ? '+' : ''}${p.realized_pnl.toFixed(2)}</span></div>
+                        <div class="row"><span class="label">Partial</span><span>${p.partial_hit ? '✅' : '—'}</span></div>
+                    </div>
+                </div>
+            `).join('');
+        }
+
+        // ── Event Log ────────────────────────────────────────────
+        const MAX_EVENTS = 100;
+        let eventItems = [];
+
+        function addEvent(event) {
+            eventItems.unshift(event);
+            if (eventItems.length > MAX_EVENTS) eventItems = eventItems.slice(0, MAX_EVENTS);
+            renderEvents();
+        }
+
+        function renderEvents() {
+            const container = document.getElementById('events-list');
+            container.innerHTML = eventItems.map(e => {
+                const time = new Date(e.timestamp).toLocaleTimeString();
+                const detail = e.pair ? ` [${e.pair}]` : '';
+                const extra = e.data && typeof e.data === 'object'
+                    ? ` — ${summarizeEvent(e)}`
+                    : '';
+                return `
+                    <div class="event-item">
+                        <span class="event-time">${time}</span>
+                        <span class="event-type ${e.type}">${e.type}</span>
+                        <span>${detail}${extra}</span>
+                    </div>`;
+            }).join('');
+        }
+
+        function summarizeEvent(e) {
+            const d = e.data;
+            if (!d || typeof d !== 'object') return '';
+            switch (e.type) {
+                case 'CANDLE_CLOSED':
+                    return `${d.timeframe} close=${d.close}`;
+                case 'ORDER_FILLED':
+                    return `${d.role} @ ${d.price} (${d.size})`;
+                case 'POSITION_OPENED':
+                    return `${d.direction} ${d.pair} entry=${d.avg_entry_price}`;
+                case 'POSITION_CLOSED':
+                    return `PnL: ${d.realized_pnl >= 0 ? '+' : ''}${d.realized_pnl} (${d.close_reason})`;
+                case 'SIGNAL_GENERATED':
+                    return `${d.strategy} ${d.direction} RSI=${d.rsi ? d.rsi.toFixed(1) : '?'}`;
+                default:
+                    return '';
+            }
+        }
+
+        // ── Chart Markers ────────────────────────────────────────
+        function addChartMarker(event) {
+            if (!event.data) return;
+
+            let marker = null;
+            if (event.type === 'POSITION_OPENED' && event.data.avg_entry_price) {
+                marker = {
+                    time: Math.floor(new Date(event.timestamp).getTime() / 1000),
+                    position: event.data.direction === 'long' ? 'belowBar' : 'aboveBar',
+                    color: event.data.direction === 'long' ? '#3fb950' : '#f85149',
+                    shape: event.data.direction === 'long' ? 'arrowUp' : 'arrowDown',
+                    text: `${event.data.direction.toUpperCase()} @ ${event.data.avg_entry_price}`,
+                };
+            } else if (event.type === 'POSITION_CLOSED' && event.data.avg_entry_price) {
+                marker = {
+                    time: Math.floor(new Date(event.timestamp).getTime() / 1000),
+                    position: event.data.direction === 'long' ? 'aboveBar' : 'belowBar',
+                    color: event.data.realized_pnl >= 0 ? '#3fb950' : '#f85149',
+                    shape: 'circle',
+                    text: `CLOSE ${event.data.realized_pnl >= 0 ? '+' : ''}${event.data.realized_pnl}`,
+                };
+            }
+
+            if (marker) {
+                markers.push(marker);
+                markers.sort((a, b) => a.time - b.time);
+                candleSeries.setMarkers(markers);
+            }
+        }
+
+        // ── WebSocket ────────────────────────────────────────────
+        let ws = null;
+        let reconnectTimer = null;
+
+        function connectWS() {
+            ws = new WebSocket(WS_URL);
+
+            ws.onopen = () => {
+                document.getElementById('ws-status').classList.add('connected');
+                document.getElementById('ws-text').textContent = 'Connected';
+                if (reconnectTimer) {
+                    clearTimeout(reconnectTimer);
+                    reconnectTimer = null;
+                }
+            };
+
+            ws.onmessage = (msg) => {
+                try {
+                    const event = JSON.parse(msg.data);
+                    handleWSEvent(event);
+                } catch (e) {
+                    // ignore non-JSON (pong, etc.)
+                }
+            };
+
+            ws.onclose = () => {
+                document.getElementById('ws-status').classList.remove('connected');
+                document.getElementById('ws-text').textContent = 'Disconnected';
+                reconnectTimer = setTimeout(connectWS, 3000);
+            };
+
+            ws.onerror = () => {
+                ws.close();
+            };
+
+            // Heartbeat
+            setInterval(() => {
+                if (ws && ws.readyState === WebSocket.OPEN) {
+                    ws.send('ping');
+                }
+            }, 30000);
+        }
+
+        function handleWSEvent(event) {
+            addEvent(event);
+
+            // Update chart with new candle data
+            if (event.type === 'CANDLE_CLOSED' && event.data) {
+                const selectedPair = document.getElementById('pair-select').value
+                    .replace('-', '/').replace('-', ':');
+                const selectedTF = document.getElementById('tf-select').value;
+
+                if (event.pair === selectedPair && event.data.timeframe === selectedTF) {
+                    // Refresh candles
+                    loadCandles();
+                }
+            }
+
+            // Update positions on position events
+            if (['POSITION_OPENED', 'POSITION_CLOSED', 'PARTIAL_TARGET_HIT'].includes(event.type)) {
+                loadPositions();
+                loadMetrics();
+                addChartMarker(event);
+            }
+
+            // Update on order events
+            if (['ORDER_FILLED', 'ORDER_CANCELLED'].includes(event.type)) {
+                loadPositions();
+            }
+        }
+
+        // ── Tab Switching ────────────────────────────────────────
+        document.querySelectorAll('.panel-tab').forEach(tab => {
+            tab.addEventListener('click', () => {
+                document.querySelectorAll('.panel-tab').forEach(t => t.classList.remove('active'));
+                document.querySelectorAll('.panel-section').forEach(s => s.classList.remove('active'));
+                tab.classList.add('active');
+                document.getElementById(`tab-${tab.dataset.tab}`).classList.add('active');
+            });
+        });
+
+        // ── Pair/TF Change ───────────────────────────────────────
+        document.getElementById('pair-select').addEventListener('change', loadCandles);
+        document.getElementById('tf-select').addEventListener('change', loadCandles);
+
+        // ── Init ─────────────────────────────────────────────────
+        loadCandles();
+        loadPositions();
+        loadMetrics();
+        connectWS();
+
+        // Refresh metrics every 30s
+        setInterval(loadMetrics, 30000);
+        setInterval(loadPositions, 10000);
+    </script>
+</body>
+</html>
